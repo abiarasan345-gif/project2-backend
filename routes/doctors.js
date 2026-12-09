@@ -23,7 +23,7 @@ router.get('/', auth, async (req, res) => {
     }
 
     const doctors = await User.find(filter)
-      .select('name specialization experience fee isDemo clinicAddress')
+      .select('name specialization experience fee phone isDemo clinicAddress availability')
       .sort({ isDemo: 1, name: 1 })
       .lean();
 
@@ -42,19 +42,34 @@ router.get('/:id/slots', auth, async (req, res) => {
     if (!mongoose.isValidObjectId(id)) {
       return res.status(400).json({ message: 'Invalid doctor selected.' });
     }
-
     if (!isValidDate(date)) {
       return res.status(400).json({ message: 'Choose a valid appointment date.' });
     }
 
-    const doctorExists = await User.exists({ _id: id, role: 'doctor' });
-    if (!doctorExists) {
-      return res.status(404).json({ message: 'Doctor not found.' });
-    }
+    const doctor = await User.findOne({ _id: id, role: 'doctor' })
+      .select('availability')
+      .lean();
+    if (!doctor) return res.status(404).json({ message: 'Doctor not found.' });
 
     const today = new Date().toISOString().slice(0, 10);
     if (date < today) {
       return res.status(400).json({ message: 'Choose today or a future date.' });
+    }
+
+    const weekday = new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long' });
+    const schedule = doctor.availability || [];
+    const daySchedule = schedule.find((item) =>
+      item.day === weekday ||
+      (item.day === 'Monday-Friday' && !['Saturday', 'Sunday'].includes(weekday)) ||
+      (item.day === 'Weekdays' && !['Saturday', 'Sunday'].includes(weekday))
+    );
+
+    let daySlots = SLOTS;
+    if (schedule.length && !daySchedule) return res.json([]);
+    if (daySchedule) {
+      daySlots = SLOTS.filter((slot) =>
+        slot >= daySchedule.startTime && slot < daySchedule.endTime
+      );
     }
 
     const booked = await Appointment.find({
@@ -64,7 +79,7 @@ router.get('/:id/slots', auth, async (req, res) => {
     }).select('slot').lean();
 
     const bookedSlots = new Set(booked.map((appointment) => appointment.slot));
-    return res.json(SLOTS.filter((slot) => !bookedSlots.has(slot)));
+    return res.json(daySlots.filter((slot) => !bookedSlots.has(slot)));
   } catch (error) {
     console.error('Load appointment slots error:', error);
     return res.status(500).json({ message: 'Unable to load available times.' });
