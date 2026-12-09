@@ -49,11 +49,26 @@ const names = [
   'Harish Kumar','Lavanya Das','Ritesh Nair','Maya Krishnan','Gautam Rao'
 ];
 
+const legacyEmails = [
+  'demo.cardiology@medibook.test',
+  'demo.dermatology@medibook.test',
+  'demo.familymedicine@medibook.test',
+  'demo.pediatrics@medibook.test',
+  'demo.orthopedics@medibook.test',
+  'demo.neurology@medibook.test',
+  'demo.ent@medibook.test',
+  'demo.ophthalmology@medibook.test',
+  'demo.gynecology@medibook.test',
+  'demo.gastroenterology@medibook.test',
+  'demo.dentistry@medibook.test',
+  'demo.psychiatry@medibook.test'
+];
+
 const demoDoctors = names.map((name, index) => {
   const [specialization, fee, experience] = specialties[index];
   return {
     name,
-    email: `demo.doctor${String(index + 1).padStart(2, '0')}@medibook.test`,
+    email: legacyEmails[index] || `demo.doctor${String(index + 1).padStart(2, '0')}@medibook.test`,
     specialization,
     experience,
     fee,
