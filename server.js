@@ -6,22 +6,34 @@ const connectDB = require('./config/db');
 
 const app = express();
 
-// Set CLIENT_URL in Render to the exact Vercel production URL.
-// Multiple origins can be comma-separated.
 const allowedOrigins = (process.env.CLIENT_URL || '')
   .split(',')
   .map((value) => value.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
-// Keep the known project domains as a fallback if CLIENT_URL is not set.
 const fallbackOrigins = [
   'https://project1-frontend-theta.vercel.app',
   'https://project1-frontend-qdtd-psi.vercel.app'
 ];
 
+function isProjectVercelPreview(origin) {
+  try {
+    const hostname = new URL(origin).hostname;
+    return hostname.startsWith('project1-frontend-qdtd-') &&
+      hostname.endsWith('.vercel.app');
+  } catch {
+    return false;
+  }
+}
+
 const corsOptions = {
   origin(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin) || fallbackOrigins.includes(origin)) {
+    if (
+      !origin ||
+      allowedOrigins.includes(origin) ||
+      fallbackOrigins.includes(origin) ||
+      isProjectVercelPreview(origin)
+    ) {
       return callback(null, true);
     }
 
@@ -58,7 +70,6 @@ connectDB()
   .then(() => {
     app.listen(PORT, () => {
       console.log(`MediBook server running on port ${PORT}`);
-      console.log('Allowed frontend origins:', [...new Set([...allowedOrigins, ...fallbackOrigins])]);
     });
   })
   .catch((error) => {
