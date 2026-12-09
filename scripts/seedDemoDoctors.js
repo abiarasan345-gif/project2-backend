@@ -5,61 +5,104 @@ const mongoose = require('mongoose');
 const connectDB = require('../config/db');
 const User = require('../mango/User');
 
-// Fictional test accounts only. Replace these with verified provider accounts
-// before using MediBook with real patients.
-const demoDoctors = [
-  { name: 'Aarav Mehta', email: 'demo.cardiology@medibook.test', specialization: 'Cardiology', experience: 12, fee: 700 },
-  { name: 'Ananya Iyer', email: 'demo.dermatology@medibook.test', specialization: 'Dermatology', experience: 9, fee: 600 },
-  { name: 'Rohan Kumar', email: 'demo.familymedicine@medibook.test', specialization: 'Family Medicine', experience: 15, fee: 400 },
-  { name: 'Meera Nair', email: 'demo.pediatrics@medibook.test', specialization: 'Pediatrics', experience: 11, fee: 500 },
-  { name: 'Vikram Rao', email: 'demo.orthopedics@medibook.test', specialization: 'Orthopedics', experience: 14, fee: 800 },
-  { name: 'Diya Sharma', email: 'demo.neurology@medibook.test', specialization: 'Neurology', experience: 10, fee: 900 },
-  { name: 'Arjun Menon', email: 'demo.ent@medibook.test', specialization: 'ENT', experience: 8, fee: 550 },
-  { name: 'Kavya Reddy', email: 'demo.ophthalmology@medibook.test', specialization: 'Ophthalmology', experience: 13, fee: 650 },
-  { name: 'Ishita Das', email: 'demo.gynecology@medibook.test', specialization: 'Gynecology', experience: 12, fee: 750 },
-  { name: 'Neel Joshi', email: 'demo.gastroenterology@medibook.test', specialization: 'Gastroenterology', experience: 16, fee: 850 },
-  { name: 'Sara Thomas', email: 'demo.dentistry@medibook.test', specialization: 'Dentistry', experience: 7, fee: 450 },
-  { name: 'Kabir Singh', email: 'demo.psychiatry@medibook.test', specialization: 'Psychiatry', experience: 10, fee: 700 }
+// These are fictional demo profiles for software testing, not real clinicians.
+// Contact details intentionally say DEMO ONLY and must never be used for care.
+const specialties = [
+  ['Cardiology', 700, 12],
+  ['Dermatology', 600, 9],
+  ['Family Medicine', 400, 15],
+  ['Pediatrics', 500, 11],
+  ['Orthopedics', 800, 14],
+  ['Neurology', 900, 10],
+  ['ENT', 550, 8],
+  ['Ophthalmology', 650, 13],
+  ['Gynecology', 750, 12],
+  ['Gastroenterology', 850, 16],
+  ['Dentistry', 450, 7],
+  ['Psychiatry', 700, 10],
+  ['Endocrinology', 800, 11],
+  ['Pulmonology', 750, 12],
+  ['Nephrology', 850, 14],
+  ['Urology', 800, 13],
+  ['Oncology', 1000, 16],
+  ['Radiology', 900, 12],
+  ['Physiotherapy', 500, 8],
+  ['Nutrition', 450, 7],
+  ['Rheumatology', 850, 13],
+  ['General Surgery', 900, 15],
+  ['Plastic Surgery', 1200, 14],
+  ['Infectious Disease', 800, 12],
+  [' geriatrics'.trim(), 650, 10],
+  ['Sports Medicine', 700, 9],
+  ['Allergy and Immunology', 750, 11],
+  ['Hematology', 900, 14],
+  ['Anesthesiology', 950, 15],
+  ['Emergency Medicine', 700, 10]
 ];
 
+const names = [
+  'Aarav Mehta','Ananya Iyer','Rohan Kumar','Meera Nair','Vikram Rao',
+  'Diya Sharma','Arjun Menon','Kavya Reddy','Ishita Das','Neel Joshi',
+  'Sara Thomas','Kabir Singh','Priya Nambiar','Aditya Krishnan','Nisha Patel',
+  'Rahul Verma','Sanjana Bose','Karthik Raj','Divya Srinivasan','Manoj Pillai',
+  'Aditi Kapoor','Varun Shah','Keerthana Ravi','Siddharth Jain','Pooja Menon',
+  'Harish Kumar','Lavanya Das','Ritesh Nair','Maya Krishnan','Gautam Rao'
+];
+
+const demoDoctors = names.map((name, index) => {
+  const [specialization, fee, experience] = specialties[index];
+  return {
+    name,
+    email: `demo.doctor${String(index + 1).padStart(2, '0')}@medibook.test`,
+    specialization,
+    experience,
+    fee,
+    phone: 'DEMO ONLY — no real contact number',
+    clinicAddress: 'MediBook Demo Clinic · Sample location',
+    availability: [
+      { day: 'Monday-Friday', startTime: '09:00', endTime: '17:00' },
+      { day: 'Saturday', startTime: '09:00', endTime: '13:00' }
+    ]
+  };
+});
+
 async function seedDemoDoctors() {
-  await connectDB();
+  const passwordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
 
-  try {
-    for (const doctor of demoDoctors) {
-      const existing = await User.findOne({ email: doctor.email }).select('_id role isDemo');
+  for (const doctor of demoDoctors) {
+    const existing = await User.findOne({ email: doctor.email }).select('_id role isDemo');
 
-      if (existing) {
-        if (existing.role !== 'doctor' || !existing.isDemo) {
-          throw new Error(`Refusing to overwrite the existing non-demo account ${doctor.email}`);
-        }
-
-        await User.updateOne(
-          { _id: existing._id },
-          { $set: { ...doctor, role: 'doctor', isDemo: true } }
-        );
-        console.log(`Updated demo profile: Dr. ${doctor.name}`);
-        continue;
+    if (existing) {
+      if (existing.role !== 'doctor' || !existing.isDemo) {
+        throw new Error(`Refusing to overwrite the existing non-demo account ${doctor.email}`);
       }
-
-      const password = crypto.randomBytes(32).toString('hex');
+      await User.updateOne(
+        { _id: existing._id },
+        { $set: { ...doctor, role: 'doctor', isDemo: true } }
+      );
+    } else {
       await User.create({
         ...doctor,
-        password: await bcrypt.hash(password, 10),
+        password: passwordHash,
         role: 'doctor',
         isDemo: true,
-        clinicAddress: 'MediBook Demo Clinic'
+        isVerified: false
       });
-      console.log(`Added demo profile: Dr. ${doctor.name}`);
     }
-
-    console.log(`Demo doctor seeding complete. ${demoDoctors.length} profiles are available for testing.`);
-  } finally {
-    await mongoose.disconnect();
   }
+
+  console.log(`MediBook: ${demoDoctors.length} fictional demo doctor profiles are ready.`);
 }
 
-seedDemoDoctors().catch((error) => {
-  console.error('Demo doctor seeding failed:', error.message);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  connectDB()
+    .then(seedDemoDoctors)
+    .then(() => mongoose.disconnect())
+    .catch(async (error) => {
+      console.error('Demo doctor seeding failed:', error.message);
+      await mongoose.disconnect().catch(() => {});
+      process.exitCode = 1;
+    });
+}
+
+module.exports = seedDemoDoctors;
