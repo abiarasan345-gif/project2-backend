@@ -5,45 +5,129 @@ const User = require('../mango/User');
 const { auth, role } = require('../middleware/auth');
 const SLOTS = require('../constants/appointmentSlots');
 
+const isValidDate = (value) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return false;
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+};
+
 router.post('/', auth, role('patient'), async (req, res) => {
   try {
-    const { doctor, date, slot, reason } = req.body;
-    if (!doctor || !date || !slot || typeof reason !== 'string' || !reason.trim()) return res.status(400).json({ message: 'Doctor, date, slot and reason are required' });
-    if (!mongoose.isValidObjectId(doctor)) return res.status(400).json({ message: 'Invalid doctor' });
-    const doctorExists = await User.exists({ _id: doctor, role: 'doctor' });
-    if (!doctorExists) return res.status(404).json({ message: 'Doctor not found' });
+    const { doctor, date, slot, reason } = req.body || {};
+
+    if (!doctor || !date || !slot || typeof reason !== 'string' || !reason.trim()) {
+      return res.status(400).json({ message: 'Doctor, date, time and reason are required.' });
+    }
+
+    if (!mongoose.isValidObjectId(doctor)) {
+      return res.status(400).json({ message: 'Please select a valid doctor.' });
+    }
+
+    if (!isValidDate(date)) {
+      return res.status(400).json({ message: 'Please choose a valid appointment date.' });
+    }
+
+    if (date < new Date().toISOString().slice(0, 10)) {
+      return res.status(400).json({ message: 'Please choose today or a future date.' });
+    }
+
+    if (!SLOTS.includes(slot)) {
+      return res.status(400).json({ message: 'The selected appointment time is invalid.' });
+    }
+
+    if (reason.trim().length > 1000) {
+      return res.status(400).json({ message: 'The reason must be 1000 characters or fewer.' });
+    }
+
     const patientPhone = req.user.phone?.trim();
-    if (!patientPhone) return res.status(400).json({ message: 'A contact number is required to book' });
-    if (!SLOTS.includes(slot)) return res.status(400).json({ message: 'Invalid appointment slot' });
-    if (new Date(date) < new Date(new Date().toDateString())) return res.status(400).json({ message: 'Pick a future date' });
-    res.status(201).json(await Appointment.create({
+    if (!patientPhone) {
+      return res.status(400).json({ message: 'Add a contact number to your profile before booking.' });
+    }
+
+    const doctorExists = await User.exists({ _id: doctor, role: 'doctor' });
+    if (!doctorExists) {
+      return res.status(404).json({ message: 'This doctor is no longer available. Refresh the doctor list.' });
+    }
+
+    const appointment = await Appointment.create({
       patient: req.user._id,
       doctor,
       patientPhone,
       date,
       slot,
-      reason: reason.trim()
-    }));
-  } catch (e) {
-    res.status(e.code === 11000 ? 409 : 500).json({ message: e.code === 11000 ? 'Slot already booked' : e.message });
+      reason: reason.trim(),
+      status: 'pending'
+    });
+
+    const savedAppointment = await Appointment.findById(appointment._id)
+      .populate('doctor', 'name specialization')
+      .populate('patient', 'name email');
+
+    return res.status(201).json({
+      message: 'Appointment request saved successfully.',
+      appointment: savedAppointment
+    });
+  } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ message: 'That time was just booked. Please choose another available slot.' });
+    }
+
+    console.error('Create appointment error:', error);
+    return res.status(500).json({ message: 'Your appointment could not be saved. Please try again.' });
   }
 });
 
 router.get('/mine', auth, async (req, res) => {
-  const f = req.user.role === 'doctor' ? { doctor: req.user._id } : { patient: req.user._id };
-  res.json(await Appointment.find(f).populate('doctor', 'name specialization').populate('patient', 'name email').sort({ date: 1, slot: 1 }));
+  try {
+    const filter = req.user.role === 'doctor'
+      ? { doctor: req.user._id }
+      : { patient: req.user._id };
+
+    const appointments = await Appointment.find(filter)
+      .populate('doctor', 'name specialization')
+      .populate('patient', 'name email')
+      .sort({ date: 1, slot: 1 });
+
+    return res.json(appointments);
+  } catch (error) {
+    console.error('Load appointments error:', error);
+    return res.status(500).json({ message: 'Unable to load appointments right now.' });
+  }
 });
 
 router.patch('/:id/status', auth, async (req, res) => {
-  const { status } = req.body;
-  const a = await Appointment.findById(req.params.id);
-  if (!a) return res.status(404).json({ message: 'Not found' });
-  const isDoc = req.user.role === 'doctor' && String(a.doctor) === String(req.user._id);
-  const isPat = req.user.role === 'patient' && String(a.patient) === String(req.user._id);
-  if (isDoc && ['confirmed', 'rejected'].includes(status)) a.status = status;
-  else if ((isPat || isDoc) && status === 'cancelled') a.status = status;
-  else return res.status(403).json({ message: 'Not allowed' });
-  await a.save();
-  res.json(a);
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid appointment.' });
+    }
+
+    const { status } = req.body || {};
+    const appointment = await Appointment.findById(req.params.id);
+    if (!appointment) return res.status(404).json({ message: 'Appointment not found.' });
+
+    const isDoctorOwner = req.user.role === 'doctor' &&
+      String(appointment.doctor) === String(req.user._id);
+    const isPatientOwner = req.user.role === 'patient' &&
+      String(appointment.patient) === String(req.user._id);
+
+    if (isDoctorOwner && ['confirmed', 'rejected'].includes(status) &&
+        ['pending', 'confirmed'].includes(appointment.status)) {
+      appointment.status = status;
+    } else if ((isPatientOwner || isDoctorOwner) && status === 'cancelled' &&
+               ['pending', 'confirmed'].includes(appointment.status)) {
+      appointment.status = 'cancelled';
+    } else {
+      return res.status(403).json({ message: 'You are not allowed to make this appointment change.' });
+    }
+
+    await appointment.save();
+    await appointment.populate('doctor', 'name specialization');
+    await appointment.populate('patient', 'name email');
+    return res.json(appointment);
+  } catch (error) {
+    console.error('Update appointment status error:', error);
+    return res.status(500).json({ message: 'Unable to update this appointment.' });
+  }
 });
+
 module.exports = router;
