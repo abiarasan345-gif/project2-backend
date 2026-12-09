@@ -3,6 +3,7 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const connectDB = require('./config/db');
+const seedDemoDoctors = require('./scripts/seedDemoDoctors');
 
 const app = express();
 
@@ -67,12 +68,14 @@ app.use((req, res) => {
 const PORT = process.env.PORT || 5001;
 
 connectDB()
-  .then(() => {
+  .then(async () => {
+    // Seed idempotently on each deploy so demo doctors exist in Render's MongoDB.
+    await seedDemoDoctors();
     app.listen(PORT, () => {
       console.log(`MediBook server running on port ${PORT}`);
     });
   })
   .catch((error) => {
-    console.error('Database connection failed:', error.message);
+    console.error('Database initialization failed:', error.message);
     process.exit(1);
   });
